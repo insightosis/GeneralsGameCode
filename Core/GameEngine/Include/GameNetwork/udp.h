@@ -95,6 +95,7 @@ class UDP
   Int           SetBlocking(Int block);
 
 	Int m_lastError;
+	Bool m_relay;              ///< Remote Edition: this socket is carried by RelayClient
 
  public:
                    UDP();

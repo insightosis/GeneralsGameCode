@@ -34,6 +34,7 @@
 #include "Common/GameEngine.h"
 //#include "GameNetwork/NetworkInterface.h"
 #include "GameNetwork/udp.h"
+#include "GameNetwork/RelayClient.h"
 
 
 //-------------------------------------------------------------------------
@@ -117,10 +118,17 @@ AsciiString GetWSAErrorString( Int error )
 UDP::UDP()
 {
   fd=0;
+  m_relay=FALSE;
+  m_lastError=0;
 }
 
 UDP::~UDP()
 {
+	if (m_relay)
+	{
+		RelayClient::instance()->unbindPort(myPort);
+		return;
+	}
 	if (fd)
 		closesocket(fd);
 }
@@ -146,6 +154,18 @@ Int UDP::Bind(UnsignedInt IP,UnsignedShort Port)
 {
   int retval;
   int status;
+
+  // Remote Edition: carry this socket over the relay room instead of the real network
+  if (RelayClient *relay = RelayClient::instance())
+  {
+    relay->waitReady(10000);
+    m_relay=TRUE;
+    fd=0;
+    myIP=relay->getVirtualIP();
+    myPort=Port;
+    relay->bindPort(Port);
+    return(OK);
+  }
 
   IP=htonl(IP);
   Port=htons(Port);
@@ -237,6 +257,9 @@ Int UDP::Write(const unsigned char *msg,UnsignedInt len,UnsignedInt IP,UnsignedS
   // This happens frequently
   if ((IP==0)||(port==0)) return(ADDRNOTAVAIL);
 
+  if (m_relay)
+    return RelayClient::instance()->send(myPort, IP, port, msg, len);
+
 #ifdef _UNIX
   errno=0;
 #endif
@@ -265,6 +288,21 @@ Int UDP::Read(unsigned char *msg,UnsignedInt len,sockaddr_in *from)
 {
   Int retval;
   int    alen=sizeof(sockaddr_in);
+
+  if (m_relay)
+  {
+    UnsignedInt fromIP=0;
+    UnsignedShort fromPort=0;
+    retval=RelayClient::instance()->recv(myPort, msg, len, &fromIP, &fromPort);
+    if (retval>0 && from!=nullptr)
+    {
+      memset(from, 0, sizeof(sockaddr_in));
+      from->sin_family=AF_INET;
+      from->sin_addr.s_addr=htonl(fromIP);
+      from->sin_port=htons(fromPort);
+    }
+    return(retval);
+  }
 
   if (from!=nullptr)
   {
@@ -480,6 +518,7 @@ int UDP::Wait(Int sec,Int usec,fd_set &givenSet,fd_set &returnSet)
 Int UDP::SetInputBuffer(UnsignedInt bytes)
 {
    int retval,arg=bytes;
+   if (m_relay) return(TRUE);
 
    retval=setsockopt(fd,SOL_SOCKET,SO_RCVBUF,
      (char *)&arg,sizeof(int));
@@ -494,6 +533,7 @@ Int UDP::SetInputBuffer(UnsignedInt bytes)
 Int UDP::SetOutputBuffer(UnsignedInt bytes)
 {
    int retval,arg=bytes;
+   if (m_relay) return(TRUE);
 
    retval=setsockopt(fd,SOL_SOCKET,SO_SNDBUF,
      (char *)&arg,sizeof(int));
@@ -508,6 +548,7 @@ Int UDP::SetOutputBuffer(UnsignedInt bytes)
 int UDP::GetInputBuffer()
 {
    int retval,arg=0,len=sizeof(int);
+   if (m_relay) return(65536);
 
    retval=getsockopt(fd,SOL_SOCKET,SO_RCVBUF,
      (char *)&arg,&len);
@@ -518,6 +559,7 @@ int UDP::GetInputBuffer()
 int UDP::GetOutputBuffer()
 {
    int retval,arg=0,len=sizeof(int);
+   if (m_relay) return(65536);
 
    retval=getsockopt(fd,SOL_SOCKET,SO_SNDBUF,
      (char *)&arg,&len);
@@ -528,6 +570,7 @@ Int UDP::AllowBroadcasts(Bool status)
 {
 	int retval;
 	BOOL val = status;
+	if (m_relay) return TRUE;
 	retval = setsockopt(fd, SOL_SOCKET, SO_BROADCAST, (char *)&val, sizeof(BOOL));
 	if (retval == 0)
 		return TRUE;

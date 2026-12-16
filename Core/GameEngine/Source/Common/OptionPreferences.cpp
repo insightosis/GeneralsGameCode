@@ -45,6 +45,7 @@
 #include "GameLogic/ScriptEngine.h"
 
 #include "GameNetwork/IPEnumeration.h"
+#include "GameNetwork/RelayClient.h"
 
 OptionPreferences::OptionPreferences()
 {
@@ -126,6 +127,13 @@ void OptionPreferences::setCampaignDifficulty(Int diff)
 
 UnsignedInt OptionPreferences::getLANIPAddress()
 {
+	// Remote Edition: always use the relay room's virtual address
+	if (RelayClient *relay = RelayClient::instance())
+	{
+		if (relay->waitReady(10000))
+			return relay->getVirtualIP();
+	}
+
 	AsciiString selectedIP = (*this)["IPAddress"];
 	IPEnumeration IPs;
 	EnumeratedIP *IPlist = IPs.getAddresses();

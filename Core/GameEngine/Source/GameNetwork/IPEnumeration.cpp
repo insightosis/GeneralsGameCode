@@ -25,6 +25,7 @@
 #include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
 
 #include "GameNetwork/IPEnumeration.h"
+#include "GameNetwork/RelayClient.h"
 #include "GameNetwork/networkutil.h"
 #include "GameClient/ClientInstance.h"
 
@@ -55,6 +56,17 @@ EnumeratedIP * IPEnumeration::getAddresses()
 {
 	if (m_IPlist)
 		return m_IPlist;
+
+	// Remote Edition: in a relay room the only LAN address is the virtual one
+	if (RelayClient *relay = RelayClient::instance())
+	{
+		if (relay->waitReady(10000))
+		{
+			const UnsignedInt ip = relay->getVirtualIP();
+			addNewIP((UnsignedByte)(ip >> 24), (UnsignedByte)(ip >> 16), (UnsignedByte)(ip >> 8), (UnsignedByte)ip);
+		}
+		return m_IPlist;
+	}
 
 	if (!m_isWinsockInitialized)
 	{
