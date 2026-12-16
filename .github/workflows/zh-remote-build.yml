@@ -1,0 +1,25 @@
+name: ZH Remote Build
+
+# Lean build for the "Zero Hour Remote Edition": only Zero Hour (GeneralsMD), only the
+# win32 (VS2022) preset, no tools. Produces generalszh.exe as a downloadable artifact.
+
+permissions:
+  contents: read
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - remote-play
+
+jobs:
+  build-zh:
+    name: Build Zero Hour (win32)
+    permissions:
+      contents: read
+      packages: write
+    uses: ./.github/workflows/reusable-build-toolchain.yml
+    with:
+      game: GeneralsMD
+      preset: win32
+      tools: false
