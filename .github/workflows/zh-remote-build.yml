@@ -1,7 +1,7 @@
 name: ZH Remote Build
 
 # Lean build for the "Zero Hour Remote Edition": only Zero Hour (GeneralsMD), only the
-# win32 (VS2022) preset, no tools. Produces generalszh.exe as a downloadable artifact.
+# win32 (VS2022) preset, no tools. Uploads generalszh.exe (+ runtime DLLs) as an artifact.
 
 permissions:
   contents: read
@@ -15,11 +15,50 @@ on:
 jobs:
   build-zh:
     name: Build Zero Hour (win32)
-    permissions:
-      contents: read
-      packages: write
-    uses: ./.github/workflows/reusable-build-toolchain.yml
-    with:
-      game: GeneralsMD
-      preset: win32
-      tools: false
+    runs-on: windows-2022
+    timeout-minutes: 50
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+
+      - name: Cache CMake Dependencies
+        uses: actions/cache@cdf6c1fa76f9f475f3d7449005a359c84ca0f306 # v5.0.3
+        with:
+          path: build\win32\_deps
+          key: zh-deps-win32-${{ hashFiles('CMakePresets.json','cmake/**/*.cmake','**/CMakeLists.txt') }}
+          restore-keys: zh-deps-win32-
+
+      - name: Set Up VC2022 Environment
+        uses: ilammy/msvc-dev-cmd@0b201ec74fa43914dc39ae48a89fd1d8cb592756 # v1.13.0
+        with:
+          arch: x86
+
+      - name: Configure
+        shell: pwsh
+        run: |
+          cmake --preset win32 `
+            -DRTS_BUILD_ZEROHOUR=ON -DRTS_BUILD_GENERALS=OFF `
+            -DRTS_BUILD_CORE_TOOLS=OFF -DRTS_BUILD_ZEROHOUR_TOOLS=OFF `
+            -DRTS_BUILD_CORE_EXTRAS=OFF -DRTS_BUILD_ZEROHOUR_EXTRAS=OFF `
+            -DRTS_BUILD_OPTION_TESTS=OFF -DRTS_BUILD_OPTION_BENCHMARKS=OFF -DRTS_BUILD_OPTION_FFMPEG=OFF
+
+      - name: Build
+        shell: pwsh
+        run: cmake --build --preset win32
+
+      - name: Collect
+        shell: pwsh
+        run: |
+          $out = New-Item -ItemType Directory -Force -Path artifacts
+          Get-ChildItem -Path build\win32 -Recurse -File -Include *.exe, *.dll, *.pdb |
+            Where-Object { $_.FullName -notmatch '\\_deps\\|\\CMakeFiles\\' } |
+            ForEach-Object { Copy-Item $_.FullName $out -Force; $_.Name }
+          if (-not (Test-Path artifacts\generalszh.exe)) { throw 'generalszh.exe was not produced' }
+
+      - name: Upload
+        uses: actions/upload-artifact@bbbca2ddaa5d8feaa63e36b76fdaad77386f024f # v7.0.0
+        with:
+          name: ZeroHour-RemoteEdition-win32
+          path: artifacts
+          retention-days: 30
+          if-no-files-found: error
