@@ -156,31 +156,34 @@ RelayClient *RelayClient::instance()
 		const char *url = getenv("ZH_RELAY_URL");
 		if (url && *url)
 		{
-			// crack wss://host[:port]/path?query
+			// parse  ws[s]://host[:port]/path?query   (also http[s]://)
 			wchar_t wurl[2048];
 			int n = MultiByteToWideChar(CP_UTF8, 0, url, -1, wurl, 2048);
 			if (n > 0)
 			{
-				URL_COMPONENTS uc;
-				memset(&uc, 0, sizeof(uc));
-				uc.dwStructSize = sizeof(uc);
-				wchar_t host[512], path[1536], extra[1024];
-				uc.lpszHostName = host; uc.dwHostNameLength = 512;
-				uc.lpszUrlPath = path; uc.dwUrlPathLength = 1536;
-				uc.lpszExtraInfo = extra; uc.dwExtraInfoLength = 1024;
-				// WinHttpCrackUrl only knows http/https, so map ws/wss first
 				std::wstring u(wurl);
 				bool secure = true;
-				if (u.compare(0, 6, L"wss://") == 0) u = L"https://" + u.substr(6);
-				else if (u.compare(0, 5, L"ws://") == 0) { u = L"http://" + u.substr(5); secure = false; }
-				else if (u.compare(0, 7, L"http://") == 0) secure = false;
-				if (WinHttpCrackUrl(u.c_str(), 0, 0, &uc))
+				size_t start = 0;
+				if (u.compare(0, 6, L"wss://") == 0) start = 6;
+				else if (u.compare(0, 8, L"https://") == 0) start = 8;
+				else if (u.compare(0, 5, L"ws://") == 0) { start = 5; secure = false; }
+				else if (u.compare(0, 7, L"http://") == 0) { start = 7; secure = false; }
+				size_t slash = u.find(L'/', start);
+				std::wstring hostPort = u.substr(start, slash == std::wstring::npos ? std::wstring::npos : slash - start);
+				std::wstring path = slash == std::wstring::npos ? std::wstring(L"/") : u.substr(slash);
+				INTERNET_PORT port = secure ? INTERNET_DEFAULT_HTTPS_PORT : INTERNET_DEFAULT_HTTP_PORT;
+				size_t colon = hostPort.find(L':');
+				if (colon != std::wstring::npos)
+				{
+					port = (INTERNET_PORT)_wtoi(hostPort.c_str() + colon + 1);
+					hostPort = hostPort.substr(0, colon);
+				}
+				if (!hostPort.empty() && port != 0)
 				{
 					s_instance = new RelayClient();
-					s_instance->m_impl->host.assign(uc.lpszHostName, uc.dwHostNameLength);
-					s_instance->m_impl->path.assign(uc.lpszUrlPath, uc.dwUrlPathLength);
-					s_instance->m_impl->path.append(uc.lpszExtraInfo, uc.dwExtraInfoLength);
-					s_instance->m_impl->port = uc.nPort;
+					s_instance->m_impl->host = hostPort;
+					s_instance->m_impl->path = path;
+					s_instance->m_impl->port = port;
 					s_instance->m_impl->secure = secure;
 					CreateThread(NULL, 0, relayThreadMain, s_instance, 0, NULL);
 				}
